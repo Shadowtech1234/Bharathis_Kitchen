@@ -1,5 +1,6 @@
-import { modes, ordersPerDay, orderFor, scoreBatch, completeDay, buy, clamp } from './game/rules.js'
-import { load, fresh, persist } from './storage/save.js'
+import { modes, completeDay, buy, clamp } from './game/rules.js'
+import { createShift, advanceTime, accept, pullTray, serve, nextTicket } from './game/shift.js'
+import { load, fresh, persist, wipeSave } from './storage/save.js'
 import { enableAudio, sound, music } from './game/audio.js'
 import { pour, stir, roll, portion } from './stations/prep.js'
 import { oven } from './stations/oven.js'
@@ -16,15 +17,16 @@ const effects = document.querySelector('#effects')
 const stations = { pour, stir, portion, roll, oven, frost, decorate }
 let { save, warning } = load()
 let day = 0,
-  index = 0,
-  results = [],
-  order,
-  batch,
+  shift,
+  active,
   step,
   ctx,
   panel
+// Keep unfinished gestures and selected toppings when switching tickets.
+const workspaces = new Map()
+const results = () => shift.tickets.map((t) => t.result).filter(Boolean)
 const beep = (id) => sound(id, save.sound)
-const earned = () => results.reduce((sum, r) => sum + r.tips, 0)
+const earned = () => (shift ? results().reduce((sum, r) => sum + r.tips, 0) : 0)
 const playing = () => day > 0 && step !== 'summary'
 
 function fit() {
@@ -39,12 +41,13 @@ function store() {
   notice.textContent = warning || ''
 }
 function refreshHUD() {
-  hud.innerHTML = ui.hud(save, day, index, step, save.coins + earned())
+  hud.innerHTML = ui.hud(save, day, playing() ? shift : null, active, save.coins + earned())
+  if (playing()) updateTimers()
 }
-function cue(text, actions = []) {
-  scene.querySelector('.cue').innerHTML = `<span>${text}</span>${actions
-    .map(([id, label], i) => ui.button(id, label, i < actions.length - 1 ? 'secondary' : ''))
-    .join('')}`
+function updateTimers() {
+  ui.updateTickets(hud, shift)
+  const bar = scene.querySelector('#patience')
+  if (bar) bar.style.width = clamp(1 - active.batch.elapsed / active.limit) * 100 + '%'
 }
 
 function openPanel(id) {
@@ -61,7 +64,7 @@ function openPanel(id) {
     settings: () => ui.settings(save, false),
     pause: () => ui.settings(save, true),
     reset: () =>
-      `<h2>Reset progress?</h2><p>This clears all days, upgrades and settings in this browser.</p>${button('erase', 'Reset everything')}${button('settings', 'Cancel', 'plain')}`,
+      `<h2>Wipe all save data?</h2><p>This permanently deletes your bakery’s days, coins, scores, unlocks, upgrades and settings in this browser.</p>${button('erase', 'Yes, wipe my save')}${button('settings', 'Cancel', 'plain')}`,
     quit: () =>
       `<h2>Leave day ${day}?</h2><p>This day’s orders and tips will be lost. Completed days stay saved.</p>${button('home', 'Leave day')}${button('close', 'Resume', 'plain')}`,
   }
@@ -89,42 +92,103 @@ function confetti() {
   }
 }
 
-function next(name) {
-  ctx = null
-  step = name
-  game.dataset.step = name
-  scene.className = name === 'home' ? 'village' : stations[name] ? 'kitchen' : 'shop'
-  if (name === 'home') {
-    day = 0
-    results = []
-    scene.innerHTML = ui.title(save)
-  } else if (name === 'order') {
-    index = results.length
-    order = orderFor(day, index)
-    batch = { flour: 0, items: [], elapsed: 0, bake: 0 }
-    scene.innerHTML =
-      ui.counter(order) +
-      `<div class="advance">${ui.button('accept', 'Take order ' + icon('arrow'))}</div>`
-    beep('arrive')
-  } else if (name === 'result') {
-    const result = scoreBatch(batch, order, modes[save.mode], save.gear)
-    results.push(result)
-    scene.innerHTML = ui.receipt(order, result, results.length === ordersPerDay)
-    if (result.score >= 85) confetti()
-    beep('win')
-  } else if (name === 'summary') {
-    save = completeDay(save, day, results)
-    store()
-    scene.innerHTML = ui.summary(save, results, warning)
-    beep('win')
-    confetti()
-  } else {
-    const mode = modes[save.mode]
-    scene.innerHTML = `<div class="countertop"></div>${ui.ticket(order, index, mode)}<section class="stage"></section><div class="cue" role="status"></div>`
-    ctx = { stage: scene.querySelector('.stage'), batch, mode, order, save, next, cue, beep }
-    stations[name](ctx)
+function workspace(ticket) {
+  const { order, batch, index } = ticket
+  const view = document.createElement('div')
+  view.innerHTML = `<div class="countertop"></div>${ui.ticket(order, index, shift.mode)}<section class="stage"></section><div class="cue" role="status"></div>`
+  function cue(text, actions = []) {
+    view.querySelector('.cue').innerHTML = `<span>${text}</span>${actions
+      .map(([id, label], i) => ui.button(id, label, i < actions.length - 1 ? 'secondary' : ''))
+      .join('')}`
   }
+  function next(name) {
+    workspaces.delete(ticket)
+    if (name === 'result') {
+      serve(shift, ticket)
+      if (ticket.result.score >= 85) confetti()
+      beep('win')
+    } else ticket.step = name
+    show(ticket)
+  }
+  const context = {
+    view,
+    stage: view.querySelector('.stage'),
+    ticket,
+    batch,
+    mode: shift.mode,
+    order,
+    save,
+    next,
+    cue,
+    beep,
+    pull,
+    refreshHUD,
+  }
+  stations[ticket.step](context)
+  // Mixers can finish offscreen. Rebuild their view from the ticket when returning.
+  if (ticket.step !== 'stir') workspaces.set(ticket, context)
+  return context
+}
+
+function pull(ticket) {
+  if (!ticket.baking) return
+  pullTray(ticket)
+  workspaces.delete(ticket)
+  if (ticket === active) show(ticket)
+  else refreshHUD()
+}
+
+function show(ticket, { keepHUD = false } = {}) {
+  if (!ticket || ticket.arrival > shift.elapsed) return
+  ctx?.cancel?.()
+  ctx = null
+  active = ticket
+  step = game.dataset.step = ticket.step
+  scene.className = stations[step] ? 'kitchen' : 'shop'
+  if (step === 'order') {
+    scene.innerHTML =
+      ui.counter(ticket.order) +
+      `<div class="advance">${ui.button('accept', 'Take order ' + icon('arrow'))}</div>
+      <div class="shift-tip">${
+        shift.started
+          ? 'Switch tickets anytime. Ovens keep baking!'
+          : 'Click a ticket or press 1–3 to switch orders. The shift starts when you take this one.'
+      }</div>`
+  } else if (step === 'result') {
+    scene.innerHTML = ui.receipt(ticket.order, ticket.result, !nextTicket(shift))
+  } else {
+    ctx = workspaces.get(ticket) ?? workspace(ticket)
+    scene.replaceChildren(ctx.view)
+    if (ticket.baking) ctx.tick()
+  }
+  if (!keepHUD) refreshHUD()
+}
+
+function switchTicket(index) {
+  const ticket = shift.tickets[index]
+  if (ticket === active || !ticket || ticket.arrival > shift.elapsed) return
+  beep('tap')
+  show(ticket)
+}
+
+function home() {
+  workspaces.clear()
+  ctx = active = shift = null
+  day = 0
+  step = game.dataset.step = 'home'
+  scene.className = 'village'
+  scene.innerHTML = ui.title(save)
   refreshHUD()
+}
+
+function summary() {
+  save = completeDay(save, day, results())
+  store()
+  step = game.dataset.step = 'summary'
+  scene.innerHTML = ui.summary(save, results(), warning)
+  refreshHUD()
+  beep('win')
+  confetti()
 }
 
 game.addEventListener('click', (event) => {
@@ -132,7 +196,7 @@ game.addEventListener('click', (event) => {
   if (!btn || btn.disabled) return
   const { action, id } = btn.dataset
   enableAudio()
-  if (action !== 'sound') beep('tap')
+  if (action !== 'sound' && action !== 'ticket') beep('tap')
   switch (action) {
     case 'settings':
     case 'play':
@@ -164,37 +228,53 @@ game.addEventListener('click', (event) => {
       store()
       beep('ding')
       openPanel('shop')
-      if (step === 'summary') scene.innerHTML = ui.summary(save, results, warning)
+      if (step === 'summary') scene.innerHTML = ui.summary(save, results(), warning)
       break
     case 'erase':
+      warning = wipeSave()
+      notice.textContent = warning || ''
+      if (warning) break
       save = fresh()
-      store()
       closePanel()
-      next('home')
+      home()
       break
     case 'home':
       closePanel()
-      next('home')
+      home()
       break
     case 'begin':
       closePanel()
-      results = []
+      workspaces.clear()
       day = save.days + 1
+      shift = createShift(day, modes[save.mode], save.gear)
       store()
-      next('order')
+      show(shift.tickets[0])
+      beep('arrive')
+      break
+    case 'ticket':
+      switchTicket(Number(id))
+      break
+    case 'pull':
+      pull(shift.tickets[Number(id)])
       break
     case 'accept':
-      next('pour')
+      accept(shift, active)
+      show(active)
       break
-    case 'advance':
-      next(results.length === ordersPerDay ? 'summary' : 'order')
+    case 'advance': {
+      const pending = nextTicket(shift)
+      if (pending) show(pending)
+      else summary()
       break
+    }
     default:
       ctx?.action?.(action)
   }
 })
 
 document.addEventListener('keydown', (e) => {
+  if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return
+  if (playing() && !panel && /^[1-3]$/.test(e.key)) switchTicket(Number(e.key) - 1)
   if (e.key !== 'Escape') return
   if (panel) closePanel()
   else if (playing()) openPanel('pause')
@@ -208,14 +288,15 @@ let last = performance.now()
 function frame(now) {
   const dt = Math.max(0, Math.min(0.15, (now - last) / 1000))
   last = now
-  if (ctx && !panel && !document.hidden) {
-    batch.elapsed += dt
-    const bar = document.querySelector('#patience')
-    if (bar) bar.style.width = clamp(1 - batch.elapsed / ctx.mode.patience) * 100 + '%'
-    ctx.tick?.(dt)
+  if (playing() && !panel && !document.hidden && shift.started) {
+    advanceTime(shift, dt, beep)
+    // Keep the ticket buttons mounted if a mixer finishes mid-click on another tray.
+    if (step !== active.step) show(active, { keepHUD: true })
+    else ctx?.tick?.(dt)
+    updateTimers()
   }
   requestAnimationFrame(frame)
 }
 notice.textContent = warning || ''
-next('home')
+home()
 requestAnimationFrame(frame)

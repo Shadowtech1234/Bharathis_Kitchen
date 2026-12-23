@@ -1,6 +1,7 @@
 import { repeat, svg } from '../ui/art.js'
 import { clamp, pourTarget, accuracy } from '../game/rules.js'
-import { meter, dial, circleMotion } from './shared.js'
+import { mixSeconds } from '../game/shift.js'
+import { meter, dial } from './shared.js'
 
 function bowl() {
   return svg(
@@ -49,25 +50,30 @@ export function pour(ctx) {
   const reading = stage.querySelector('#reading')
   let pouring = false,
     chimed = false
+  const inGreen = () => accuracy(batch.flour, pourTarget, mode.window) === 1
   const update = () => {
     const f = batch.flour
     stage.querySelector('#flour').style.transform = `scale(${Math.sqrt(f)})`
     dial(stage, f)
     if (!f) return
-    const perfect = accuracy(f, pourTarget, mode.window) === 1
+    const perfect = inGreen()
     reading.textContent = perfect ? 'Just right!' : f < pourTarget ? 'Keep pouring' : 'A bit extra!'
     if (perfect && !chimed) {
       beep('ding')
       chimed = true
     }
   }
-  const stop = () => {
+  const stop = (event) => {
     if (!pouring) return
     pouring = false
     stage.classList.remove('pouring')
+    if (event?.type === 'pointerup' && inGreen()) {
+      next('stir')
+      return
+    }
     cue('Happy with the flour?', [
       ['retry', 'Pour again'],
-      ['stir', 'Mix it'],
+      ['stir', 'Start mixing'],
     ])
   }
   btn.onpointerdown = (e) => {
@@ -77,6 +83,7 @@ export function pour(ctx) {
     stage.classList.add('pouring')
     cue('Release in the green zone.')
   }
+  btn.onpointerup = stop
   btn.onlostpointercapture = stop
   ctx.cancel = stop
   ctx.tick = (dt) => {
@@ -90,38 +97,44 @@ export function pour(ctx) {
       batch.flour = 0
       next('pour')
     }
-    if (id === 'stir') next('stir')
+    if (id === 'stir') {
+      ctx.ticket.mixLeft = mixSeconds
+      next('stir')
+    }
   }
   update()
 }
 
 export function stir(ctx) {
-  const { batch, stage, cue, next, order, beep } = ctx
-  cue('Move in circles inside the bowl. No click needed!')
+  const { batch, stage, cue, order, ticket } = ctx
   stage.innerHTML = `<div class="bowl stirring">${bowl()}<div class="spoon">${svg(`<ellipse cx="36" cy="171" rx="31" ry="39" fill="#b96632" stroke="#6d341d" stroke-width="5"/><ellipse cx="36" cy="177" rx="20" ry="27" fill="#833915"/><rect x="24" y="5" width="24" height="155" rx="12" fill="#f5aa54" stroke="#6d341d" stroke-width="5"/><path d="M32 20V144" stroke="#ffd796" stroke-width="5"/>`, '0 0 72 215')}</div></div>
     <div class="mix-progress">Mix the ${order.recipe.mix} ${meter()}</div>`
-  const bowlEl = stage.querySelector('.bowl')
   const flour = stage.querySelector('#flour')
-  let progress = 0
-  flour.style.transform = `scale(${Math.sqrt(batch.flour)})`
-  circleMotion(
-    bowlEl,
-    (delta, x, y) => {
-      const prior = progress
-      progress = clamp(progress + delta / 17)
-      flour.style.opacity = 1 - progress
-      flour.style.transform = `scale(${Math.sqrt(batch.flour)}) rotate(${progress * 650}deg)`
-      stage
-        .querySelector('#swirls')
-        .setAttribute('transform', `translate(260 189) scale(1 .55) rotate(${progress * 900})`)
-      stage.querySelector('.spoon').style.transform =
-        `translate(${x * 202}px,${y * 120}px) rotate(${35 + x * 15}deg)`
-      dial(stage, progress)
-      if (Math.floor(progress * 6) !== Math.floor(prior * 6)) beep('pop')
-      if (progress === 1) next(order.recipe.roll ? 'roll' : 'portion')
-    },
-    0.45,
-  )
+  const spoon = stage.querySelector('.spoon')
+  const swirls = stage.querySelector('#swirls')
+  function hint() {
+    if (ticket.mixLeft > 0) cue('Mixing automatically. You can switch orders!')
+    else cue('Ready to mix the ' + order.recipe.mix + '?', [['mix', 'Start mixing']])
+  }
+  ctx.action = (id) => {
+    if (id !== 'mix' || ticket.mixLeft > 0) return
+    ticket.mixLeft = mixSeconds
+    hint()
+  }
+  function draw() {
+    const progress = ticket.mixLeft > 0 ? 1 - ticket.mixLeft / mixSeconds : 0
+    const angle = progress * Math.PI * 8
+    flour.style.opacity = 1 - progress
+    flour.style.transform = `scale(${Math.sqrt(batch.flour)}) rotate(${progress * 650}deg)`
+    swirls.setAttribute('transform', `translate(260 189) scale(1 .55) rotate(${progress * 900})`)
+    spoon.style.transform = `translate(${Math.cos(angle) * 118}px, ${Math.sin(angle) * 63}px) rotate(${28 + Math.cos(angle) * 15}deg)`
+    dial(stage, progress)
+  }
+  ctx.tick = () => {
+    if (ticket.mixLeft > 0) draw()
+  }
+  hint()
+  draw()
 }
 
 export function roll(ctx) {

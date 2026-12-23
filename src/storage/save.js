@@ -60,3 +60,11 @@ export function persist(save, storage) {
     return unavailable
   }
 }
+
+export function wipeSave(storage) {
+  try {
+    ;(storage ?? window.localStorage).removeItem(key)
+  } catch {
+    return 'Could not wipe your save. Browser storage is unavailable.'
+  }
+}

@@ -46,17 +46,33 @@ async function circles(el, cycles) {
     if (!(await el.count())) break
   }
 }
-async function prep(number, poor = false, photos = false) {
+async function startBake(poor = false, photos = false, duringMix) {
   await click('accept')
   if (photos) await snap('pour')
   await loc('.bag').hover()
   await page.mouse.down()
   await wait(poor ? 240 : 2110)
   await page.mouse.up()
-  await click('stir')
+  if (poor) {
+    await loc('[data-action="retry"]').waitFor()
+    await click('stir')
+  } else {
+    // A green release goes straight to the mixer, which waits for one click.
+    await loc('.stirring').waitFor()
+    assert.equal(await loc('[data-action="retry"]').count(), 0)
+    await click('mix')
+  }
   await wait(335)
-  if (photos) await snap('stir')
-  await circles(loc('.stirring'), 3.6)
+  if (photos) {
+    await snap('stir')
+    await click('pause')
+    const progress = await loc('.meter').getAttribute('style')
+    await wait(350)
+    assert.equal(await loc('.meter').getAttribute('style'), progress)
+    await click('close')
+  }
+  if (duringMix) await duringMix()
+  await loc('.rolling, .pan').waitFor()
   await wait(390)
   if (await loc('.rolling').count()) {
     await snap('rolling')
@@ -89,13 +105,20 @@ async function prep(number, poor = false, photos = false) {
     await snap('oven')
     assert.notEqual(await mark(), paused)
   }
+}
+
+async function take(number, poor = false, photos = false) {
   if (!poor) await loc('.golden').waitFor({ timeout: 13000 })
   if (photos) await snap('golden')
   await click('take')
   await wait(370)
   console.log('Baked order', number)
 }
-async function finish(poor = false, photos = false) {
+async function prep(number, poor = false, photos = false) {
+  await startBake(poor, photos)
+  await take(number, poor, photos)
+}
+async function finish(poor = false, photos = false, late = false) {
   if (await loc('.frost').count()) {
     await snap('frost')
     for (const cake of await loc('.dessert').all()) await circles(cake, 1.25)
@@ -113,7 +136,12 @@ async function finish(poor = false, photos = false) {
   if (photos) await snap('result')
   const score = parseInt(await loc('.score').innerText())
   console.log('Score', score)
-  assert.ok(poor ? score < 70 : score >= 95)
+  if (late) {
+    await snap('late')
+    assert.equal(score, 65)
+    assert.match(await loc('.penalty').innerText(), /no tip/)
+    assert.match(await loc('.score .coins').innerText(), /\+0/)
+  } else assert.ok(poor ? score < 70 : score >= 90)
   await click('advance')
 }
 
@@ -162,11 +190,47 @@ try {
   await page.setViewportSize({ width: 1120, height: 650 })
   await click('play')
   await click('begin')
-  for (let n = 1; n <= 3; n++) {
-    await prep(n)
-    await finish(false, n === 1)
-  }
+  // Work on cookies while the first cupcakes bake.
+  const tab = (n) => loc('.tab').nth(n - 1)
+  await startBake()
+  await tab(2).locator('.switch').click()
+  await click('pause')
+  const paused = await loc('.tickets').innerText()
+  await wait(540)
+  await page.keyboard.press('1')
+  assert.equal(await loc('.tickets').innerText(), paused)
+  await click('close')
+  await startBake(false, false, async () => {
+    assert.match(await tab(2).innerText(), /Mixing/)
+    await page.keyboard.press('1')
+    await loc('.hot').waitFor()
+    await snap('multitask')
+    await loc('.tab[data-oven="golden"] .pull').click()
+    assert.match(await tab(1).innerText(), /Frost/)
+    await tab(2).getByText('Portion', { exact: true }).waitFor()
+    await loc('.frost').waitFor()
+    await page.keyboard.press('2')
+  })
+  // Frost while cookies bake, then come back through the receipt.
+  await page.keyboard.press('1')
+  await wait(350)
+  await finish()
+  await take(2)
+  await page.keyboard.press('3')
+  await startBake()
+  await page.keyboard.press('2')
+  await finish()
+  await take(3)
+  // Even a perfect but late order gets no tip. Review an old receipt without re-awarding.
+  await tab(3).getByText('Late', { exact: true }).waitFor({ timeout: 65000 })
+  const wallet = await loc('.controls .coins').innerText()
+  await page.keyboard.press('1')
+  await click('advance')
+  assert.equal(await loc('.controls .coins').innerText(), wallet)
+  await finish(false, false, true)
   assert.equal((await state()).days, 2)
+  assert.match(await loc('.stats').innerText(), /2 \/ 3/)
+  await snap('rush-summary')
   await click('begin')
   await prep(7)
   await finish(false, true)
@@ -177,9 +241,32 @@ try {
   await snap('recipes')
   await click('close')
   await click('settings')
+  const beforeWipe = await state()
+  await click('reset')
+  await click('settings')
+  assert.deepEqual(await state(), beforeWipe)
   await click('reset')
   await click('erase')
-  assert.equal((await state()).days, 0)
+  assert.equal(await state(), null)
+  await page.reload()
+  assert.equal(await state(), null)
+  // All three day-one deadlines are reachable by overlapping prep and finishing.
+  await click('play')
+  await loc('[data-id="Challenging"]').click()
+  await click('begin')
+  await startBake()
+  for (const number of [2, 3]) {
+    await tab(number).locator('.switch').click()
+    await startBake(false, false, async () => {
+      await loc('.tab[data-oven="golden"] .pull').click()
+    })
+    await page.keyboard.press(String(number - 1))
+    await finish()
+  }
+  await take(3)
+  await finish()
+  assert.match(await loc('.stats').innerText(), /3 \/ 3/)
+  await snap('on-time')
   await page.evaluate((k) => localStorage.setItem(k, 'broken'), key)
   await page.reload()
   assert.match(await loc('#notice').innerText(), /Unreadable/)
@@ -196,6 +283,22 @@ try {
   await click('begin')
   await click('accept')
   await loc('.bag').waitFor()
+  // The scenery fills the browser while the playable stage stays centered.
+  for (const [width, height] of [[1024, 768], [1440, 900], [1680, 720], [1920, 540]]) {
+    await page.setViewportSize({ width, height })
+    await page.waitForFunction(() => {
+      const stage = document.querySelector('#scene').getBoundingClientRect()
+      return Math.abs(stage.width - Math.min(innerWidth, innerHeight * 16 / 9)) < 1
+    })
+    const game = await loc('#game').boundingBox()
+    assert.ok(Math.abs(game.width - width) < 1 && Math.abs(game.height - height) < 1)
+    for (const el of await loc('.bag, .ticket, .cue, #hud button').all()) {
+      const b = await el.boundingBox()
+      assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.width <= width && b.y + b.height <= height)
+    }
+    await loc('.bag').click()
+    await click('retry')
+  }
   assert.deepEqual(errors, [])
   console.log('Browser checks passed')
 } catch (e) {

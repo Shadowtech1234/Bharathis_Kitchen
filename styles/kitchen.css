@@ -1,12 +1,12 @@
 #scene.kitchen:before {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: var(--bleed);
   backdrop-filter: blur(3px);
 }
 .countertop {
   position: absolute;
-  inset: 141px 0 0;
+  inset: 141px var(--side) var(--end);
   background:
     repeating-linear-gradient(0deg, #a04a2f33 0 2px, #ffdd9733 3px 5px, transparent 6px 95px),
     url('../assets/shop.webp') center bottom / 130% 510%;
@@ -19,8 +19,8 @@
 .countertop:after {
   content: '';
   position: absolute;
-  width: 328px;
-  height: 760px;
+  width: calc(328px - var(--side));
+  height: calc(100% + 180px);
   left: -87px;
   top: -8px;
   background-color: #fff5d8;
@@ -272,7 +272,6 @@
 .stirring {
   width: 520px;
   left: 141px;
-  cursor: grab;
 }
 .spoon {
   position: absolute;
@@ -283,19 +282,6 @@
   transform: rotate(35deg);
   pointer-events: none;
   filter: drop-shadow(4px 7px 2px #5d331f44);
-}
-.stirring:after {
-  content: '↻';
-  position: absolute;
-  left: 42%;
-  top: 26%;
-  color: #fffcec;
-  font-size: 99px;
-  text-shadow: 0 4px 0 #8d502e;
-  pointer-events: none;
-}
-.stirring:hover:after {
-  opacity: 0.2;
 }
 .rolling {
   position: absolute;

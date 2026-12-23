@@ -43,6 +43,7 @@ export function sound(name, enabled) {
     ding: [88, 91],
     win: [72, 76, 79, 84],
     arrive: [79, 83, 86],
+    warn: [71, 66],
   }
   tones[name].forEach((p, i) =>
     note(p, i * (name === 'pop' ? 0.04 : 0.1), name === 'tap' ? 0.14 : 0.56, 0.085),

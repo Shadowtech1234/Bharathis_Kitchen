@@ -74,8 +74,11 @@ test('accurate work scores perfectly, mistakes are recoverable', () => {
     }
     batch.elapsed = 360
     assert.equal(scoreBatch(batch, order, modes.Relaxed, {}).score, 100)
-    assert.equal(scoreBatch(batch, order, modes.Normal, {}).score, 90)
-    assert.equal(scoreBatch({ ...batch, bake: 1, flour: 0 }, order, modes.Normal, {}).score, 54)
+    const late = scoreBatch(batch, order, modes.Normal, {})
+    assert.equal(late.score, 65)
+    assert.equal(late.tips, 0)
+    assert.equal(late.penalty, 25)
+    assert.equal(scoreBatch({ ...batch, bake: 1, flour: 0 }, order, modes.Normal, {}).score, 29)
     batch.items[0].topping = null
     assert.ok(scoreBatch(batch, order, modes.Relaxed, {}).score < 100)
     batch.bake = 0.85

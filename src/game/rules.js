@@ -1,10 +1,13 @@
 import { guests, recipes, toppings } from '../data/menu.js'
 
 export const modes = {
-  Relaxed: { window: 0.2, patience: Infinity, text: 'Wide targets and unlimited patience.' },
-  Normal: { window: 0.12, patience: 120, text: 'Forgiving targets and two minutes of patience.' },
-  Challenging: { window: 0.065, patience: 60, text: 'Precise targets and one minute of patience.' },
+  Relaxed: { window: 0.2, patience: Infinity, interval: 10, targets: 'Wide' },
+  Normal: { window: 0.12, patience: 70, interval: 8, targets: 'Medium' },
+  Challenging: { window: 0.065, patience: 57, interval: 5, targets: 'Narrow' },
 }
+export const extraSeconds = 4
+export const timeLimit = (order, mode) =>
+  mode.patience + (order.recipe.frost || order.recipe.roll ? extraSeconds : 0)
 export const upgrades = {
   scoop: { name: 'Magic scoop', price: 30, detail: 'Centers every portion on the tray.' },
   oven: { name: 'Deluxe oven', price: 55, detail: 'Keeps treats golden for 50% longer.' },
@@ -49,7 +52,9 @@ export function scoreBatch(batch, order, mode, gear) {
       (item.topping === topping.id ? 1 : 0) * (recipe.frost ? 0.5 : 1) +
       (recipe.frost ? 0.5 * item.frost : 0),
   )
-  const patience = clamp(1 - batch.elapsed / mode.patience)
+  const limit = timeLimit(order, mode)
+  const late = batch.elapsed >= limit
+  const patience = clamp(1 - batch.elapsed / limit)
   const parts = [
     ['Flour', measure, 20, batch.flour < pourTarget ? 'Add more flour' : 'Use less flour'],
     ['Portions', placement, 15, 'Aim for the centers'],
@@ -60,13 +65,17 @@ export function scoreBatch(batch, order, mode, gear) {
       batch.bake < bakeTarget ? 'Bake a little longer' : 'Pull the tray earlier',
     ],
     ['Decoration', finish, 30, recipe.frost ? 'Frost and match each cake' : 'Match every topping'],
-    ['Patience', Math.min(1, patience * 2), 10, 'Try a quicker batch'],
+    ['Patience', Math.min(1, patience * 3), 10, late ? 'Time ran out' : 'Serve a little sooner'],
   ].map(([label, value, max, hint]) => ({ label, points: Math.round(max * value), max, hint }))
-  const score = parts.reduce((n, p) => n + p.points, 0)
+  const subtotal = parts.reduce((n, p) => n + p.points, 0)
+  const penalty = late ? Math.min(25, subtotal) : 0
+  const score = subtotal - penalty
   return {
     parts,
     score,
-    tips: Math.round(score / 10) + quantity,
+    late,
+    penalty,
+    tips: late ? 0 : Math.round(score / 10) + quantity,
     items: batch.items,
     bake: batch.color,
   }

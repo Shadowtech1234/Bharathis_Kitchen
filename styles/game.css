@@ -25,40 +25,61 @@ body {
   color: var(--ink);
   user-select: none;
 }
-body:before {
-  content: '';
+/* The scenery fills the viewport. Controls stay centered in a safe 16:9 area. */
+#game {
   position: fixed;
-  inset: -30px;
-  background: center/cover url('../assets/shop.webp');
-  filter: blur(15px) brightness(0.61);
+  left: 0;
+  top: 0;
+  width: calc(100vw / var(--scale));
+  height: calc(100vh / var(--scale));
+  transform-origin: top left;
+  transform: scale(var(--scale));
+  isolation: isolate;
+  overflow: clip;
+  touch-action: none;
+  --side: calc(640px - 50vw / var(--scale));
+  --end: calc(360px - 50vh / var(--scale));
+  --bleed: var(--end) var(--side);
 }
-body:has(.village):before {
-  background-image: url('../assets/village.webp');
-}
-#game,
 #scene,
+#hud {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 1280px;
+  height: 720px;
+}
 #effects,
-#hud,
 #modal {
   position: absolute;
   inset: 0;
-  width: 1280px;
-  height: 720px;
+  width: 100%;
+  height: 100%;
   overflow: clip;
 }
+/* Anchor the shop image at the counter edge (570 of 720px) so the
+   guests' paws stay on the wood as the window widens. */
 #game {
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%) scale(var(--scale));
-  box-shadow: 0 0 56px #41161a70;
-  isolation: isolate;
-  touch-action: none;
+  background: url('../assets/shop.webp') center 79.167% / cover no-repeat;
 }
-#scene {
-  background: center/cover url('../assets/shop.webp');
+#game[data-step='home'] {
+  background: url('../assets/village.webp') center / cover no-repeat;
 }
-#scene.village {
-  background-image: url('../assets/village.webp');
+@media (max-aspect-ratio: 16/9) {
+  /* Taller windows need extra wall above and more worktop below.
+     The last 150px of the illustration are bare wood (720 / 150 = 4.8). */
+  #game:not([data-step='home']) {
+    background-position: center top;
+    background-size: auto calc(720px - var(--end) / 0.79167);
+  }
+  #game:not([data-step='home'])::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: auto 0 0;
+    height: calc(50% - 210px);
+    background: url('../assets/shop.webp') center bottom / 100% 480% no-repeat;
+  }
 }
 #effects,
 #hud {
@@ -143,7 +164,6 @@ button:disabled {
 .book-link,
 .day,
 .controls .coins,
-.route,
 .cue,
 .mix-progress,
 .measure {
@@ -203,6 +223,17 @@ button:disabled {
   text-shadow: none;
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+.btn.wipe {
+  display: block;
+  margin: 24px auto 0;
+  padding: 10px 20px;
+  font-size: 21px;
+  color: #ab2441;
+  border: 3px solid currentColor;
+  background: #fff2ed;
+  box-shadow: 0 3px #f2b9a4;
+  text-shadow: none;
 }
 .round {
   width: 65px;
@@ -290,6 +321,9 @@ button:disabled {
   inset: 0;
   pointer-events: none;
 }
+.snow {
+  inset: var(--bleed);
+}
 .snow i,
 #effects i {
   position: absolute;
@@ -318,7 +352,7 @@ button:disabled {
 }
 @keyframes snow {
   to {
-    transform: translate(72px, 840px) rotate(550deg);
+    transform: translate(72px, calc(120vh / var(--scale))) rotate(550deg);
   }
 }
 @keyframes spark {
@@ -516,44 +550,139 @@ button:disabled {
 }
 .day {
   position: absolute;
-  left: 24px;
-  top: 24px;
+  left: 20px;
+  top: 14px;
+  padding: 7px 12px 10px;
+  min-width: 151px;
+  height: 80px;
+  flex-direction: column;
+  border-radius: 26px;
+  gap: 3px;
 }
 .day span {
-  background: #b94650;
-  color: #fff5dd;
-  padding: 5px 14px;
-  font-size: 20px;
-  border-radius: 28px;
+  color: var(--berry);
+  font-size: 18px;
 }
-.route {
+.tickets {
   position: absolute;
-  top: 24px;
-  left: 50%;
-  translate: -50%;
-  height: 57px;
-  gap: 1px;
-  padding: 4px 6px 7px;
-  font-size: 21px;
-}
-.route span {
-  padding: 7px 17px;
-  border-radius: 35px;
   display: flex;
-  align-items: center;
-  gap: 5px;
-  color: #92644f;
+  gap: 14px;
+  top: 13px;
+  left: 193px;
 }
-.route .now {
-  background: #ce3e56;
+.tab {
+  position: relative;
+  width: 232px;
+  border: var(--edge);
+  border-radius: 22px;
+  background: linear-gradient(#fffef3, #ffeac2);
+  box-shadow: inset 0 -4px #efb778, 0 5px #763e2c, 0 9px 8px #4b150c44;
+}
+.switch {
+  width: 100%;
+  display: grid;
+  text-align: left;
+  align-items: center;
+  padding: 6px 12px 10px;
+  grid-template-columns: 38px 1fr auto;
+  grid-template-rows: 32px 26px;
+}
+.tab:has(:disabled) {
+  background: #f6d7b6;
+  box-shadow: inset 0 -4px #da996a, 0 4px #763e2c;
+}
+.tab:has(:disabled) .switch {
+  opacity: 0.78;
+}
+.tab.current {
+  outline: 4px solid #fff7dd;
+  background: linear-gradient(#fff7f0, #ffceb9);
+  box-shadow: inset 0 -4px #ef806e, 0 9px #9e3841;
+}
+.current:after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 13px);
+  bottom: -22px;
+  border: 13px solid transparent;
+  border-top: 14px solid #9e3841;
+  border-bottom: 0;
+}
+.number {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #98523b;
+  color: white;
+  width: 29px;
+  height: 29px;
+  font-size: 19px;
+  font-weight: 650;
+}
+.current .number {
+  background: var(--berry);
+}
+.remaining {
+  color: var(--teal);
+  font-size: 20px;
+  padding: 1px 7px;
+  border-radius: 12px;
+}
+.urgent .remaining {
+  background: #ba2848;
   color: white;
 }
-.route .past {
-  color: #158273;
+.task {
+  grid-column: 2 / 4;
+  font-size: 18px;
 }
-.route svg {
-  width: 17px;
-  height: 17px;
+.served-tab {
+  color: #135c53;
+  background: #cbf2ce;
+  box-shadow: inset 0 -4px #79ca9f, 0 5px #19584f;
+}
+.served-tab .number {
+  background: var(--teal);
+}
+.pull {
+  position: absolute;
+  right: 9px;
+  bottom: 7px;
+  font-size: 18px;
+  font-weight: 650;
+  border-radius: 13px;
+  color: white;
+  background: #a54a26;
+  padding: 2px 13px;
+  box-shadow: 0 2px #5b3022;
+}
+.tab[data-oven='golden'] {
+  background: #aff6b2;
+  box-shadow: inset 0 -4px #54c790, 0 5px #19584f, 0 0 20px 6px #fff7b4;
+}
+[data-oven='golden'] .pull {
+  background: var(--teal);
+}
+[data-oven='toasty'] .task, .penalty {
+  color: #b72740;
+}
+.shift-tip {
+  position: absolute;
+  bottom: 54px;
+  left: 58px;
+  width: 600px;
+  padding: 14px 26px;
+  background: var(--cream);
+  border: var(--edge);
+  border-radius: 26px;
+  box-shadow: var(--shade);
+  text-align: center;
+}
+.paper.play {
+  width: 690px;
+}
+.paper.play p {
+  font-size: 19px;
 }
 .customer {
   position: absolute;
@@ -687,6 +816,9 @@ button:disabled {
   color: #ae3846;
   font-size: 17px;
 }
+.receipt:has(.penalty) .part {
+  padding-block: 5px;
+}
 .part svg {
   width: 26px;
   color: #1c9877;
@@ -719,7 +851,7 @@ button:disabled {
 [data-step='summary'] #scene:before {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: var(--bleed);
   backdrop-filter: blur(4px);
   background: #40142052;
 }
@@ -744,7 +876,7 @@ button:disabled {
   animation: pop 0.4s both;
 }
 .stats {
-  gap: 45px;
+  gap: 26px;
 }
 .stats strong {
   display: block;
