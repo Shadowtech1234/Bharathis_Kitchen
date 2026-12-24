@@ -17,13 +17,16 @@ export const round = (id, label, image) =>
 export const coins = (n) => `<span class="coins">${icon('coin')} ${n}</span>`
 const preview = (r) =>
   treat(r, { topping: toppings.find((t) => t.day === r.day)?.id ?? toppings[0].id, frost: 1 })
+const developerCredit = 'Developed by Theenash Muneeswaran'
+
 export function title(save) {
   return `<div class="snow">${repeat(68, (i) => `<i style="left:${(i * 73) % 101}%;animation-duration:${7 + (i % 11)}s;animation-delay:-${i * 2.37}s;width:${3 + (i % 6)}px"></i>`)}</div>
     <img id="logo" draggable="false" alt="Bharathi's Bakery" src="./assets/logo.webp">
     <div class="sparkles">${repeat(10, (i) => `<i style="left:${[26, 34, 72, 60, 69, 28, 46, 37, 64, 80][i]}%;top:${[40, 15, 28, 8, 50, 51, 8, 60, 62, 66][i]}%;animation-delay:-${i * 0.53}s"></i>`)}</div>
     <div class="start">${button('play', icon('play') + (save.days ? 'Continue' : 'Play'), 'play')}
     ${save.days ? `<b>Day ${save.days + 1} · ${save.mode}</b>` : ''}</div>
-    <button class="book-link" data-action="book">${icon('book')} Recipe Book</button>`
+    <button class="book-link" data-action="book">${icon('book')} Recipe Book</button>
+    <footer class="developer-credit home-credit">${developerCredit}</footer>`
 }
 export function difficulties(save) {
   return `<h2>Choose your pace</h2><div class="modes">${Object.entries(modes)
@@ -62,7 +65,8 @@ export function settings(save, paused) {
   return `<h2>${paused ? 'Paused' : 'Settings'}</h2>
     ${['sound', 'music'].map((id, i) => `<button class="option" data-action="${id}"><strong>${i ? 'Music' : 'Master sound'}</strong><b>${save[id] ? 'On' : 'Off'}</b></button>`).join('')}
     <p>After each day, progress saves in this browser.</p>
-    ${paused ? button('close', 'Resume') + button('quit', 'Leave day', 'plain') : button('close', 'Done') + button('reset', 'Wipe all save data', 'wipe')}`
+    ${paused ? button('close', 'Resume') + button('quit', 'Leave day', 'plain') : button('close', 'Done') + button('reset', 'Wipe all save data', 'wipe')}
+    <footer class="developer-credit settings-credit">${developerCredit}</footer>`
 }
 
 const stationNames = {
